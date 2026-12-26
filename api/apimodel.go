@@ -24,6 +24,7 @@ type Config struct {
 	Timeout             int     `mapstructure:"Timeout"`
 	SpeedLimit          float64 `mapstructure:"SpeedLimit"`
 	DeviceLimit         int     `mapstructure:"DeviceLimit"`
+	ConnectLimit        *int    `mapstructure:"ConnectLimit"`
 	RuleListPath        string  `mapstructure:"RuleListPath"`
 	DisableCustomConfig bool    `mapstructure:"DisableCustomConfig"`
 }
@@ -78,7 +79,8 @@ type NodeInfo struct {
 	Security            string
 	Key                 string
 	RejectUnknownSni    bool
-	PaddingScheme 		string//anytls
+	PaddingScheme       []string // anytls
+	Decryption          string   // vless decryption
 }
 
 type UserInfo struct {
@@ -89,8 +91,9 @@ type UserInfo struct {
 	Port        uint32
 	AlterID     uint16
 	Method      string
-	SpeedLimit  uint64 // Bps
-	DeviceLimit int
+	SpeedLimit   uint64 // Bps
+	DeviceLimit  int
+	ConnectLimit int
 }
 
 type OnlineUser struct {

@@ -46,7 +46,14 @@ type v2ray struct {
 		PrivateKey string `json:"private_key"`
 		ShortId    string `json:"short_id"`
 	} `json:"tls_settings"`
-	Tls int `json:"tls"`
+	Tls                int    `json:"tls"`
+	Encryption         string `json:"encryption"`
+	EncryptionSettings struct {
+		Mode       string `json:"mode"`
+		Ticket     string `json:"ticket"`
+		PrivateKey string `json:"private_key"`
+		Padding    string `json:"padding"`
+	} `json:"encryption_settings"`
 }
 
 type trojan struct {
@@ -55,7 +62,7 @@ type trojan struct {
 }
 
 type anytls struct {
-	PaddingScheme string `json:"padding_scheme"`
+	PaddingScheme []string `json:"padding_scheme"`
 }
 
 type route struct {

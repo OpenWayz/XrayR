@@ -35,6 +35,7 @@ type APIClient struct {
 	VlessFlow     string
 	SpeedLimit    float64
 	DeviceLimit   int
+	ConnectLimit  int
 	LocalRuleList []api.DetectRule
 	resp          atomic.Value
 	eTags         map[string]string
@@ -74,6 +75,10 @@ func New(apiConfig *api.Config) *APIClient {
 	})
 	// Read local rule list
 	localRuleList := readLocalRuleList(apiConfig.RuleListPath)
+	connectLimit := 0
+	if apiConfig.ConnectLimit != nil {
+		connectLimit = *apiConfig.ConnectLimit
+	}
 	apiClient := &APIClient{
 		client:        client,
 		NodeID:        apiConfig.NodeID,
@@ -84,6 +89,7 @@ func New(apiConfig *api.Config) *APIClient {
 		VlessFlow:     apiConfig.VlessFlow,
 		SpeedLimit:    apiConfig.SpeedLimit,
 		DeviceLimit:   apiConfig.DeviceLimit,
+		ConnectLimit:  connectLimit,
 		LocalRuleList: localRuleList,
 		eTags:         make(map[string]string),
 	}
@@ -289,6 +295,8 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
         if c.DeviceLimit > 0 {
             user.DeviceLimit = c.DeviceLimit
         }
+
+        user.ConnectLimit = c.ConnectLimit
 
         user.Email = user.UUID + "@v2board.user"
         if c.NodeType == "Shadowsocks" {
@@ -510,6 +518,26 @@ func (c *APIClient) parseV2rayNodeResponse(s *serverConfig) (*api.NodeInfo, erro
 		}
 	}
 
+	decryption := "none"
+	if s.Encryption != "" && s.Encryption != "none" {
+		if strings.Contains(s.Encryption, ".") {
+			decryption = s.Encryption
+		} else if s.EncryptionSettings.PrivateKey != "" {
+			mode := s.EncryptionSettings.Mode
+			if mode == "" {
+				mode = "native"
+			}
+			ticket := s.EncryptionSettings.Ticket
+			if ticket == "" {
+				ticket = "600s"
+			}
+			decryption = fmt.Sprintf("%s.%s.%s.%s", s.Encryption, mode, ticket, s.EncryptionSettings.PrivateKey)
+			if s.EncryptionSettings.Padding != "" {
+				decryption += "." + s.EncryptionSettings.Padding
+			}
+		}
+	}
+
 	// Create GeneralNodeInfo
 	return &api.NodeInfo{
 		NodeType:          c.NodeType,
@@ -522,6 +550,7 @@ func (c *APIClient) parseV2rayNodeResponse(s *serverConfig) (*api.NodeInfo, erro
 		Host:              host,
 		EnableVless:       c.EnableVless,
 		VlessFlow:         s.VlessFlow,
+		Decryption:        decryption,
 		ServiceName:       s.NetworkSettings.ServiceName,
 		Header:            header,
 		EnableREALITY:     enableREALITY,

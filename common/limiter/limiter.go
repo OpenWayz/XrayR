@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/OpenWayz/XrayR/api"
@@ -22,9 +23,10 @@ import (
 )
 
 type UserInfo struct {
-	UID         int
-	SpeedLimit  uint64
-	DeviceLimit int
+	UID          int
+	SpeedLimit   uint64
+	DeviceLimit  int
+	ConnectLimit int
 }
 
 type InboundInfo struct {
@@ -33,6 +35,7 @@ type InboundInfo struct {
 	UserInfo       *sync.Map // Key: Email value: UserInfo
 	BucketHub      *sync.Map // key: Email, value: *rate.Limiter
 	UserOnlineIP   *sync.Map // Key: Email, value: {Key: IP, value: UID}
+	UserOnlineConn *sync.Map // Key: Email, value: *atomic.Int64
 	GlobalLimit    struct {
 		config         *GlobalDeviceLimitConfig
 		globalOnlineIP *marshaler.Marshaler
@@ -55,6 +58,7 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeSpeedLimit uint64, userList 
 		NodeSpeedLimit: nodeSpeedLimit,
 		BucketHub:      new(sync.Map),
 		UserOnlineIP:   new(sync.Map),
+		UserOnlineConn: new(sync.Map),
 	}
 
 	if globalLimit != nil && globalLimit.Enable {
@@ -85,9 +89,10 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeSpeedLimit uint64, userList 
 	userMap := new(sync.Map)
 	for _, u := range *userList {
 		userMap.Store(fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID), UserInfo{
-			UID:         u.UID,
-			SpeedLimit:  u.SpeedLimit,
-			DeviceLimit: u.DeviceLimit,
+			UID:          u.UID,
+			SpeedLimit:   u.SpeedLimit,
+			DeviceLimit:  u.DeviceLimit,
+			ConnectLimit: u.ConnectLimit,
 		})
 	}
 	inboundInfo.UserInfo = userMap
@@ -101,9 +106,10 @@ func (l *Limiter) UpdateInboundLimiter(tag string, updatedUserList *[]api.UserIn
 		// Update User info
 		for _, u := range *updatedUserList {
 			inboundInfo.UserInfo.Store(fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID), UserInfo{
-				UID:         u.UID,
-				SpeedLimit:  u.SpeedLimit,
-				DeviceLimit: u.DeviceLimit,
+				UID:          u.UID,
+				SpeedLimit:   u.SpeedLimit,
+				DeviceLimit:  u.DeviceLimit,
+				ConnectLimit: u.ConnectLimit,
 			})
 			// Update old limiter bucket
 			limit := determineRate(inboundInfo.NodeSpeedLimit, u.SpeedLimit)
@@ -220,6 +226,41 @@ func (l *Limiter) GetUserBucket(tag string, email string, ip string) (limiter *r
 	} else {
 		errors.LogDebug(context.Background(), "Get Inbound Limiter information failed")
 		return nil, false, false
+	}
+}
+
+// AcquireUserConn checks and increments the active TCP connection count for a user.
+// Returns a release callback (which must be called when the connection closes) and whether the connection should be rejected.
+func (l *Limiter) AcquireUserConn(tag string, email string) (func(), bool) {
+	value, ok := l.InboundInfo.Load(tag)
+	if !ok {
+		return nil, false
+	}
+	inboundInfo := value.(*InboundInfo)
+	v, ok := inboundInfo.UserInfo.Load(email)
+	if !ok {
+		return nil, false
+	}
+	connectLimit := v.(UserInfo).ConnectLimit
+	if connectLimit <= 0 {
+		return nil, false
+	}
+
+	actual, _ := inboundInfo.UserOnlineConn.LoadOrStore(email, new(atomic.Int64))
+	counter := actual.(*atomic.Int64)
+	for {
+		cur := counter.Load()
+		if cur >= int64(connectLimit) {
+			return nil, true
+		}
+		if counter.CompareAndSwap(cur, cur+1) {
+			var once sync.Once
+			return func() {
+				once.Do(func() {
+					counter.Add(-1)
+				})
+			}, false
+		}
 	}
 }
 

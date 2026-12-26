@@ -60,12 +60,16 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	case "V2ray", "Vmess", "Vless":
 		if (nodeInfo.NodeType == "V2ray" && nodeInfo.EnableVless) || nodeInfo.NodeType == "Vless" {
 			protocol = "vless"
+			decryption := nodeInfo.Decryption
+			if decryption == "" {
+				decryption = "none"
+			}
 			// Enable fallback
 			if config.EnableFallback {
 				fallbackConfigs, err := buildVlessFallbacks(config.FallBackConfigs)
 				if err == nil {
 					proxySetting = &conf.VLessInboundConfig{
-						Decryption: "none",
+						Decryption: decryption,
 						Fallbacks:  fallbackConfigs,
 					}
 				} else {
@@ -73,7 +77,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 				}
 			} else {
 				proxySetting = &conf.VLessInboundConfig{
-					Decryption: "none",
+					Decryption: decryption,
 				}
 			}
 		} else {
@@ -97,9 +101,8 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		}
 	case "AnyTLS":
 		protocol = "anytls"
-		// NodeInfo.PaddingScheme 是 string，而 conf.AnyTLSServerConfig 需要的是 []string (行列表)，
 		proxySetting = &conf.AnyTLSServerConfig{
-			PaddingScheme: []string{nodeInfo.PaddingScheme},
+			PaddingScheme: nodeInfo.PaddingScheme,
 		}
 	case "Shadowsocks", "Shadowsocks-Plugin":
 		protocol = "shadowsocks"

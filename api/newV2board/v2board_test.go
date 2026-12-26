@@ -89,6 +89,28 @@ func TestReportReportUserTraffic(t *testing.T) {
 	}
 }
 
+func TestConnectLimitConfig(t *testing.T) {
+	// Default when ConnectLimit is nil
+	cDefault := newV2board.New(&api.Config{APIHost: "http://127.0.0.1:667", Key: "k", NodeID: 1, NodeType: "V2ray"})
+	if cDefault.ConnectLimit != 0 {
+		t.Fatalf("expected default ConnectLimit 0, got %d", cDefault.ConnectLimit)
+	}
+
+	// Explicit 0 (unlimited)
+	zero := 0
+	cZero := newV2board.New(&api.Config{APIHost: "http://127.0.0.1:667", Key: "k", NodeID: 1, NodeType: "V2ray", ConnectLimit: &zero})
+	if cZero.ConnectLimit != 0 {
+		t.Fatalf("expected ConnectLimit 0, got %d", cZero.ConnectLimit)
+	}
+
+	// Explicit 600
+	custom := 600
+	cCustom := newV2board.New(&api.Config{APIHost: "http://127.0.0.1:667", Key: "k", NodeID: 1, NodeType: "V2ray", ConnectLimit: &custom})
+	if cCustom.ConnectLimit != 600 {
+		t.Fatalf("expected ConnectLimit 600, got %d", cCustom.ConnectLimit)
+	}
+}
+
 func TestGetNodeRule(t *testing.T) {
 	client := CreateClient()
 	client.Debug()

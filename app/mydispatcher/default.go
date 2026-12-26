@@ -146,7 +146,7 @@ func (*DefaultDispatcher) Start() error {
 // Close implements common.Closable.
 func (*DefaultDispatcher) Close() error { return nil }
 
-func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *transport.Link, error) {
+func (d *DefaultDispatcher) getLink(ctx context.Context, network net.Network) (*transport.Link, *transport.Link, func(), error) {
 	opt := pipe.OptionsFromContext(ctx)
 	uplinkReader, uplinkWriter := pipe.New(opt...)
 	downlinkReader, downlinkWriter := pipe.New(opt...)
@@ -168,6 +168,7 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
 		sessionInbound.CanSpliceCopy = 3
 	}
 
+	var releaseConn func()
 	if user != nil && len(user.Email) > 0 {
 		// Speed Limit and Device Limit
 		bucket, ok, reject := d.Limiter.GetUserBucket(sessionInbound.Tag, user.Email, sessionInbound.Source.Address.IP().String())
@@ -177,7 +178,19 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
 			common.Close(inboundLink.Writer)
 			common.Interrupt(outboundLink.Reader)
 			common.Interrupt(inboundLink.Reader)
-			return nil, nil, newError("Devices reach the limit: ", user.Email)
+			return nil, nil, nil, newError("Devices reach the limit: ", user.Email)
+		}
+		if network == net.Network_TCP {
+			var connReject bool
+			releaseConn, connReject = d.Limiter.AcquireUserConn(sessionInbound.Tag, user.Email)
+			if connReject {
+				errors.LogWarning(ctx, "Connections reach the limit: ", user.Email)
+				common.Close(outboundLink.Writer)
+				common.Close(inboundLink.Writer)
+				common.Interrupt(outboundLink.Reader)
+				common.Interrupt(inboundLink.Reader)
+				return nil, nil, nil, newError("Connections reach the limit: ", user.Email)
+			}
 		}
 		if ok {
 			inboundLink.Writer = d.Limiter.RateWriter(inboundLink.Writer, bucket)
@@ -205,7 +218,7 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
 		}
 	}
 
-	return inboundLink, outboundLink, nil
+	return inboundLink, outboundLink, releaseConn, nil
 }
 
 // WrapLink 专为 REALITY 等直接传递 Link 的协议设计
@@ -324,15 +337,23 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 
 	sniffingRequest := content.SniffingRequest
 	
-	inbound, outbound, err := d.getLink(ctx)
+	inbound, outbound, releaseConn, err := d.getLink(ctx, destination.Network)
 	if err != nil {
 		return nil, err
 	}
 
 	if !sniffingRequest.Enabled {
-		go d.routedDispatch(ctx, outbound, destination)
+		go func() {
+			if releaseConn != nil {
+				defer releaseConn()
+			}
+			d.routedDispatch(ctx, outbound, destination)
+		}()
 	} else {
 		go func() {
+			if releaseConn != nil {
+				defer releaseConn()
+			}
 			cReader := &cachedReader{
 				reader: outbound.Reader.(*pipe.Reader),
 			}
@@ -382,6 +403,21 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 	if content == nil {
 		content = new(session.Content)
 		ctx = session.ContextWithContent(ctx, content)
+	}
+
+	if destination.Network == net.Network_TCP {
+		if sessionInbound := session.InboundFromContext(ctx); sessionInbound != nil && sessionInbound.User != nil && len(sessionInbound.User.Email) > 0 {
+			releaseConn, reject := d.Limiter.AcquireUserConn(sessionInbound.Tag, sessionInbound.User.Email)
+			if reject {
+				errors.LogWarning(ctx, "Connections reach the limit in DispatchLink: ", sessionInbound.User.Email)
+				common.Close(outbound.Writer)
+				common.Interrupt(outbound.Reader)
+				return newError("Connections reach the limit: ", sessionInbound.User.Email)
+			}
+			if releaseConn != nil {
+				defer releaseConn()
+			}
+		}
 	}
 
 	outbound = d.WrapLink(ctx, outbound)
