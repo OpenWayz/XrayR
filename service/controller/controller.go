@@ -139,13 +139,13 @@ func (c *Controller) Start() error {
 		periodicTask{
 			tag: "node monitor",
 			Periodic: &task.Periodic{
-				Interval: time.Duration(c.config.UpdatePeriodic) * time.Second,
+				Interval: time.Duration(c.pullInterval()) * time.Second,
 				Execute:  c.nodeInfoMonitor,
 			}},
 		periodicTask{
 			tag: "user monitor",
 			Periodic: &task.Periodic{
-				Interval: time.Duration(c.config.UpdatePeriodic) * time.Second,
+				Interval: time.Duration(c.pushInterval()) * time.Second,
 				Execute:  c.userInfoMonitor,
 			}},
 	)
@@ -182,9 +182,23 @@ func (c *Controller) Close() error {
 	return nil
 }
 
+func (c *Controller) pullInterval() int {
+	if c.nodeInfo != nil && c.nodeInfo.PullInterval > 0 {
+		return c.nodeInfo.PullInterval
+	}
+	return c.config.UpdatePeriodic
+}
+
+func (c *Controller) pushInterval() int {
+	if c.nodeInfo != nil && c.nodeInfo.PushInterval > 0 {
+		return c.nodeInfo.PushInterval
+	}
+	return c.config.UpdatePeriodic
+}
+
 func (c *Controller) nodeInfoMonitor() (err error) {
 	// delay to start
-	if time.Since(c.startAt) < time.Duration(c.config.UpdatePeriodic)*time.Second {
+	if time.Since(c.startAt) < time.Duration(c.pullInterval())*time.Second {
 		return nil
 	}
 
@@ -482,7 +496,7 @@ func limitUser(c *Controller, user api.UserInfo, silentUsers *[]api.UserInfo) {
 
 func (c *Controller) userInfoMonitor() (err error) {
 	// delay to start
-	if time.Since(c.startAt) < time.Duration(c.config.UpdatePeriodic)*time.Second {
+	if time.Since(c.startAt) < time.Duration(c.pushInterval())*time.Second {
 		return nil
 	}
 
@@ -527,14 +541,14 @@ func (c *Controller) userInfoMonitor() (err error) {
 	var upCounterList []stats.Counter
 	var downCounterList []stats.Counter
 	AutoSpeedLimit := int64(c.config.AutoSpeedLimitConfig.Limit)
-	UpdatePeriodic := int64(c.config.UpdatePeriodic)
+	pushInterval := int64(c.pushInterval())
 	limitedUsers := make([]api.UserInfo, 0)
 	for _, user := range *c.userList {
 		up, down, upCounter, downCounter := c.getTraffic(c.buildUserTag(&user))
 		if up > 0 || down > 0 {
 			// Over speed users
 			if AutoSpeedLimit > 0 {
-				if down > AutoSpeedLimit*1000000*UpdatePeriodic/8 || up > AutoSpeedLimit*1000000*UpdatePeriodic/8 {
+				if down > AutoSpeedLimit*1000000*pushInterval/8 || up > AutoSpeedLimit*1000000*pushInterval/8 {
 					if _, ok := c.limitedUsers[user]; !ok {
 						if c.config.AutoSpeedLimitConfig.WarnTimes == 0 {
 							limitUser(c, user, &limitedUsers)

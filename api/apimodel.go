@@ -81,6 +81,8 @@ type NodeInfo struct {
 	RejectUnknownSni    bool
 	PaddingScheme       []string // anytls
 	Decryption          string   // vless decryption
+	PullInterval        int      // seconds, 0 means use local UpdatePeriodic
+	PushInterval        int      // seconds, 0 means use local UpdatePeriodic
 }
 
 type UserInfo struct {

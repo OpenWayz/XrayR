@@ -208,6 +208,13 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 		return nil, fmt.Errorf("parse node info failed: %s, \nError: %v", res.String(), err)
 	}
 
+	if server.BaseConfig.PullInterval > 0 {
+		nodeInfo.PullInterval = server.BaseConfig.PullInterval
+	}
+	if server.BaseConfig.PushInterval > 0 {
+		nodeInfo.PushInterval = server.BaseConfig.PushInterval
+	}
+
 	return nodeInfo, nil
 }
 
