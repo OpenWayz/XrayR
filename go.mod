@@ -305,4 +305,4 @@ require (
 
 replace github.com/exoscale/egoscale => github.com/exoscale/egoscale v0.102.3
 
-replace github.com/xtls/xray-core => github.com/OpenWayz/xray-core v1.260327.1-0.20261205081657-184a21a6a5c6
+replace github.com/xtls/xray-core => github.com/OpenWayz/xray-core v1.260327.1-0.20261227010656-d8cbc411b214
